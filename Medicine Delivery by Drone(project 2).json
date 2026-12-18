@@ -1,0 +1,786 @@
+{
+  "name": "Medicine Delivery by Drone(project 2)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "medicine-delivery",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "e3294a17-0a47-4010-a52a-4876a3ec4b7a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "1537edfd-f5de-4221-aef3-5b8727088788"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "guardrail-c1",
+              "leftValue": "={{ ['Village A','Village B','Village C'].includes($json.body.location) ? 'allowed' : 'blocked' }}",
+              "rightValue": "allowed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fb1a1e64-518a-4d5a-a721-25b8249db297",
+      "name": "Location Guardrail",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "init-0",
+              "name": "location",
+              "value": "={{ $json.body.location }}",
+              "type": "string"
+            },
+            {
+              "id": "init-1",
+              "name": "request",
+              "value": "={{ JSON.stringify($json.body) }}",
+              "type": "string"
+            },
+            {
+              "id": "init-2",
+              "name": "feedback",
+              "value": "=None yet",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "477513d2-d181-4333-904f-968d04506fc6",
+      "name": "Init Request",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        448,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Customer request: {{ $json.request }}\nCritic feedback to address (attempt {{ $runIndex + 1 }}): {{ $json.feedback }}",
+        "options": {
+          "systemMessage": "You are a drone delivery planner (ReAct). Use the tools to check distance, weather and available drones, then select the best drone. Use memory of past deliveries to this village. If critic feedback is given, fix those problems. Output a concise delivery plan with the chosen drone, route, weather notes and risks. Do not approve the delivery."
+        }
+      },
+      "id": "88eb7913-10f7-480d-93c7-6b4ba2e4b22b",
+      "name": "Delivery Planner",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        800,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "0b6a2d2a-86ba-4d51-9d21-7130bc8ef93d",
+      "name": "Planner Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Init Request').first().json.location }}",
+        "contextWindowLength": 10
+      },
+      "id": "61ec7278-5a94-4c58-af56-5a6357af0717",
+      "name": "Village Delivery Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        800,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Returns the available drones with range in km, payload in kg and status (simulation data).",
+        "jsCode": "return JSON.stringify([{ id: 'D1', rangeKm: 15, payloadKg: 2, status: 'available' }, { id: 'D2', rangeKm: 30, payloadKg: 5, status: 'available' }, { id: 'D3', rangeKm: 50, payloadKg: 8, status: 'maintenance' }]);"
+      },
+      "id": "2dfab65d-dcfa-4db6-80ca-ec8426bee1f5",
+      "name": "Drone Fleet",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        928,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Given a village name as input, returns the distance in km from the depot and current weather (simulation data).",
+        "jsCode": "const table = { 'Village A': { distanceKm: 12, weather: 'clear' }, 'Village B': { distanceKm: 28, weather: 'windy' }, 'Village C': { distanceKm: 45, weather: 'storm warning' } }; return JSON.stringify(table[query] || { distanceKm: 20, weather: 'unknown' });"
+      },
+      "id": "a18ebc10-a58a-4e16-b185-34163de5e2a1",
+      "name": "Distance and Weather",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        1056,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Request: {{ $('Init Request').item.json.request }}\nDelivery plan: {{ $json.output }}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are an independent safety reviewer. Check distance versus drone range, payload, weather and drone availability. Return verdict SAFE or UNSAFE, risk_level LOW, MEDIUM or HIGH (HIGH for storms, long range, or medical-critical cargo), and feedback with exact fixes if unsafe."
+        }
+      },
+      "id": "a51f37cd-7eb2-4722-a8c0-48f4c93c3f99",
+      "name": "Safety Critic",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1264,
+        -224
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      },
+      "id": "b4417aaa-6ae1-42bc-a7f5-4c6e7ac0dafe",
+      "name": "Critic Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{ \"verdict\": \"SAFE\", \"risk_level\": \"LOW\", \"feedback\": \"short reason or required fixes\" }"
+      },
+      "id": "99ba5794-35c0-47bd-bda5-ea326a7f1619",
+      "name": "Verdict Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1408,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "safe-c1",
+              "leftValue": "={{ String($json.output.verdict).toUpperCase() }}",
+              "rightValue": "SAFE",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9f44e3eb-5d61-493b-9253-1cb749d5a7ee",
+      "name": "Plan Safe?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1616,
+        -224
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "risk-c1",
+              "leftValue": "={{ String($json.output.risk_level).toUpperCase() }}",
+              "rightValue": "HIGH",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f187623a-215a-4576-af4e-637775cb174d",
+      "name": "High Risk?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1840,
+        -336
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "prep-0",
+              "name": "resume_url",
+              "value": "={{ $execution.resumeUrl }}",
+              "type": "string"
+            },
+            {
+              "id": "prep-1",
+              "name": "plan",
+              "value": "={{ $('Delivery Planner').item.json.output }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "19feec88-3d7e-4686-99d4-f9aa5fcc6357",
+      "name": "Prepare Approval",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2064,
+        -416
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'Pending Approval', message: 'High-risk delivery: manager approval required. POST {approved: true|false} to resume_url', resume_url: $json.resume_url, plan: $json.plan }) }}",
+        "options": {}
+      },
+      "id": "c91412fb-0795-4be9-b60f-764e26a251bf",
+      "name": "Pending Manager Approval",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2288,
+        -416
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "options": {}
+      },
+      "id": "de25ffd4-a382-4530-b266-6976adb4aa7e",
+      "name": "Wait for Manager",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.3,
+      "position": [
+        2512,
+        -416
+      ],
+      "webhookId": "a19880fb-77b7-4ebf-a9e4-63a1efc853e0"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "approved-c1",
+              "leftValue": "={{ String($json.body.approved) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "81d2dd69-9614-4158-a02f-5d9eb87ae667",
+      "name": "Manager Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2736,
+        -416
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "go-0",
+              "name": "status",
+              "value": "=Approved by manager",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "290ff767-1808-4e26-a4c3-b5aabc3d0fb7",
+      "name": "Takeoff Authorised",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2960,
+        -512
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "no-0",
+              "name": "status",
+              "value": "=Rejected by manager",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "078101f2-6c7f-4f9e-a244-697d0151a32c",
+      "name": "Takeoff Denied",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2960,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'Approved', risk: $json.output.risk_level, plan: $('Delivery Planner').item.json.output }) }}",
+        "options": {}
+      },
+      "id": "7f93c607-54a8-4a08-9b2f-5778234a24c3",
+      "name": "Cleared for Takeoff",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2064,
+        -224
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "canretry-c1",
+              "leftValue": "={{ $runIndex < 2 ? 'yes' : 'no' }}",
+              "rightValue": "yes",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "37a055ed-dd90-49fb-a983-0342c5d54184",
+      "name": "Retries Left?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1840,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "revise-0",
+              "name": "location",
+              "value": "={{ $('Init Request').item.json.location }}",
+              "type": "string"
+            },
+            {
+              "id": "revise-1",
+              "name": "request",
+              "value": "={{ $('Init Request').item.json.request }}",
+              "type": "string"
+            },
+            {
+              "id": "revise-2",
+              "name": "feedback",
+              "value": "={{ $json.output.feedback }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2535a149-36a7-4c93-8604-bdcaeba91428",
+      "name": "Revise Plan",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2064,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'Escalated', message: 'No safe plan after 3 attempts', last_feedback: $json.output.feedback }) }}",
+        "options": {}
+      },
+      "id": "c515dafc-8e83-47e9-87c8-8fdf99a230cd",
+      "name": "Escalate Unsafe Plan",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2064,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'Rejected', reason: 'Delivery location is not allowed', location: $json.body.location }) }}",
+        "options": {}
+      },
+      "id": "72c7b3cc-43a3-42fb-a1eb-81244566bf89",
+      "name": "Reject Location",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        448,
+        96
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Location Guardrail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Location Guardrail": {
+      "main": [
+        [
+          {
+            "node": "Init Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject Location",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Init Request": {
+      "main": [
+        [
+          {
+            "node": "Delivery Planner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delivery Planner": {
+      "main": [
+        [
+          {
+            "node": "Safety Critic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planner Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Delivery Planner",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Village Delivery Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Delivery Planner",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drone Fleet": {
+      "ai_tool": [
+        [
+          {
+            "node": "Delivery Planner",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Distance and Weather": {
+      "ai_tool": [
+        [
+          {
+            "node": "Delivery Planner",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Safety Critic": {
+      "main": [
+        [
+          {
+            "node": "Plan Safe?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Critic Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Safety Critic",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verdict Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Safety Critic",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Safe?": {
+      "main": [
+        [
+          {
+            "node": "High Risk?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Retries Left?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High Risk?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cleared for Takeoff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Approval": {
+      "main": [
+        [
+          {
+            "node": "Pending Manager Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pending Manager Approval": {
+      "main": [
+        [
+          {
+            "node": "Wait for Manager",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Manager": {
+      "main": [
+        [
+          {
+            "node": "Manager Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manager Approved?": {
+      "main": [
+        [
+          {
+            "node": "Takeoff Authorised",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Takeoff Denied",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retries Left?": {
+      "main": [
+        [
+          {
+            "node": "Revise Plan",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Escalate Unsafe Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revise Plan": {
+      "main": [
+        [
+          {
+            "node": "Delivery Planner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "1c243c91-2ebc-41f3-814d-da9d9b802ae5",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "2e6da2024cbf4161341a527c8c63ada173d3dca7d7292c927123b6e7c8a00f36"
+  },
+  "nodeGroups": [],
+  "id": "aCP3eAGa6OTR1ry4",
+  "tags": []
+}
